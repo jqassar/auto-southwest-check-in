@@ -160,16 +160,39 @@ class NotificationHandler:
     def successful_checkin(self, boarding_pass: dict[str, Any], flight: Flight) -> None:
         success_message = (
             f"Successfully checked in to flight from '{flight.departure_airport}' to "
-            f"'{flight.destination_airport}' for {self._get_account_name()}!\n"
+            f"'{flight.destination_airport}' for {self._get_account_name()}!\n\n"
         )
 
-        for flight_info in boarding_pass["flights"]:
+        flight_legs = boarding_pass["flights"]
+        for leg, flight_info in enumerate(flight_legs):
+            if len(flight_legs) > 1:
+                """
+                Extra handling for multi-leg flights - determine the type (DEPARTING,
+                CHANGE_PLANES, ?) from the segmentType and inform the user with extra
+                headers between each leg.
+                """
+                leg_action = ""
+                if flight_info["segmentType"] == "DEPARTING":
+                    leg_action = "Departure"
+                elif flight_info["segmentType"] == "CHANGE_PLANES":
+                    leg_action = "Change planes"
+                else:
+                    leg_action = flight_info["segmentType"]
+
+                success_message += (
+                    f"{leg_action}: {flight_info['flightNumber']} from "
+                    f"{flight_info['originAirportCode']} to "
+                    f"{flight_info['destinationAirportCode']}\n"
+                )
             for passenger in flight_info["passengers"]:
                 if passenger["boardingGroup"] is not None:
                     success_message += (
                         f"{passenger['name']} got "
-                        f"{passenger['boardingGroup']}{passenger['boardingPosition']}!\n"
+                        f"boarding group {passenger['boardingGroup']}, "
+                        f"seat {passenger['seatPosition']} "
+                        f"({passenger['seatCharacteristic'].split()[0].lower()})!\n"
                     )
+            success_message += "\n"
 
         logger.debug("Sending successful check-in notification...")
         self.send_notification(success_message, NotificationLevel.CHECKIN)

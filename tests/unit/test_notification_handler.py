@@ -145,7 +145,13 @@ class TestNotificationHandler:
                 "flights": [
                     {
                         "passengers": [
-                            {"name": "John", "boardingGroup": "A", "boardingPosition": "1"}
+                            {
+                                "name": "John",
+                                "boardingGroup": "1",
+                                "boardingPosition": None,
+                                "seatPosition": "1A",
+                                "seatCharacteristic": "WINDOW SEAT",
+                            }
                         ]
                     }
                 ]
@@ -154,11 +160,89 @@ class TestNotificationHandler:
         )
         assert mock_send_notification.call_args[0][1] == NotificationLevel.CHECKIN
 
+    def test_successful_checkin_sends_notification_for_all_legs_check_in(
+        self, mocker: MockerFixture
+    ) -> None:
+        """
+        Verifies a multi-leg flight check-in properly notifies for all legs.
+        Uses the new (January 2026) seat assignment fields.
+        """
+        mock_send_notification = mocker.patch.object(NotificationHandler, "send_notification")
+        mock_flight = mocker.patch("lib.flight.Flight")
+
+        self.handler.successful_checkin(
+            {
+                "flights": [
+                    {
+                        "flightNumber": "WNAAAA",
+                        "segmentType": "DEPARTING",
+                        "originAirportCode": "FOO",
+                        "destinationAirportCode": "BAR",
+                        "passengers": [
+                            {
+                                "name": "John",
+                                "boardingGroup": "1",
+                                "boardingPosition": None,
+                                "seatPosition": "1A",
+                                "seatCharacteristic": "WINDOW SEAT",
+                            }
+                        ],
+                    },
+                    {
+                        "flightNumber": "WNBBBB",
+                        "segmentType": "CHANGE_PLANES",
+                        "originAirportCode": "BAR",
+                        "destinationAirportCode": "BAZ",
+                        "passengers": [
+                            {
+                                "name": "John",
+                                "boardingGroup": "2",
+                                "boardingPosition": None,
+                                "seatPosition": "2B",
+                                "seatCharacteristic": "MIDDLE SEAT",
+                            }
+                        ],
+                    },
+                    {
+                        "flightNumber": "WNCCCC",
+                        "segmentType": "UNKNOWN_TYPE",
+                        "originAirportCode": "BAZ",
+                        "destinationAirportCode": "QUZ",
+                        "passengers": [
+                            {
+                                "name": "John",
+                                "boardingGroup": "3",
+                                "boardingPosition": None,
+                                "seatPosition": "3C",
+                                "seatCharacteristic": "AISLE SEAT",
+                            }
+                        ],
+                    },
+                ]
+            },
+            mock_flight,
+        )
+        assert "WNAAAA from FOO to BAR" in mock_send_notification.call_args[0][0]
+        assert (
+            "John got boarding group 1, seat 1A (window)!" in mock_send_notification.call_args[0][0]
+        )
+        assert "WNBBBB from BAR to BAZ" in mock_send_notification.call_args[0][0]
+        assert (
+            "John got boarding group 2, seat 2B (middle)!" in mock_send_notification.call_args[0][0]
+        )
+        assert "WNCCCC from BAZ to QUZ" in mock_send_notification.call_args[0][0]
+        assert (
+            "John got boarding group 3, seat 3C (aisle)!" in mock_send_notification.call_args[0][0]
+        )
+        assert mock_send_notification.call_args[0][1] == NotificationLevel.CHECKIN
+
     def test_successful_checkin_does_not_include_notification_for_lap_child(
         self, mocker: MockerFixture
     ) -> None:
         """
-        A lap child does not get a boarding position, and does not need a notification
+        Boarding positions no longer exist (the legacy '1-60' line position).
+        Paying seats now get a boarding group, seat position, and seat characteristic.
+        A lap child does not get a boarding group, and does not need a notification.
         """
         mock_send_notification = mocker.patch.object(NotificationHandler, "send_notification")
         mock_flight = mocker.patch("lib.flight.Flight")
@@ -168,15 +252,32 @@ class TestNotificationHandler:
                 "flights": [
                     {
                         "passengers": [
-                            {"name": "John", "boardingGroup": "A", "boardingPosition": "1"},
-                            {"name": "Lap Child", "boardingGroup": None, "boardingPosition": None},
+                            {
+                                "name": "John",
+                                "boardingGroup": "2",
+                                "boardingPosition": None,
+                                "seatPosition": "5B",
+                                "seatCharacteristic": "MIDDLE SEAT",
+                            },
+                            {
+                                "name": "Lap Child",
+                                "boardingGroup": None,
+                                "boardingPosition": None,
+                                """
+                                These two properties are either None or matching the passenger.
+                                """
+                                "seatPosition": None,
+                                "seatCharacteristic": None,
+                            },
                         ]
                     }
                 ]
             },
             mock_flight,
         )
-        assert "John got A1!" in mock_send_notification.call_args[0][0]
+        assert (
+            "John got boarding group 2, seat 5B (middle)!" in mock_send_notification.call_args[0][0]
+        )
         assert "Lap Child" not in mock_send_notification.call_args[0][0]
         assert mock_send_notification.call_args[0][1] == NotificationLevel.CHECKIN
 
